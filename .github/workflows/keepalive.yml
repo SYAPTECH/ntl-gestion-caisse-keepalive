@@ -10,7 +10,7 @@ name: KeepAlive NTL GESTION CAISSE
 
 on:
   schedule:
-    # Toutes les 10 minutes (réduit le risque de mise en veille).
+    # Toutes les 10 minutes (reduit le risque de mise en veille). Re-planification forcee.
     - cron: '*/10 * * * *'
   workflow_dispatch: {} # Permet un déclenchement manuel pour les tests.
 
