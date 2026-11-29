@@ -1,0 +1,11 @@
+# Site statique gratuit : page de statut / temps en ligne de NTL GESTION CAISSE.
+# Served index.html à la racine. Se réveille automatiquement au premier accès.
+services:
+  - type: static-site
+    name: ntl-caisse-statut
+    repo: https://github.com/SYAPTECH/ntl-gestion-caisse-keepalive
+    branch: main
+    rootDir: .
+    buildCommand: ""
+    startCommand: ""
+    autoDeploy: true
