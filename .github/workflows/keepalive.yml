@@ -1,0 +1,122 @@
+name: KeepAlive NTL GESTION CAISSE
+
+# Vérification automatique de la disponibilité du serveur NTL GESTION CAISSE.
+# Une requête GET est envoyée régulièrement sur l'endpoint de santé pour
+# limiter les risques de mise en veille par l'hébergeur (Render, plan gratuit).
+# En cas d'indisponibilité : création/mise à jour d'une Issue d'alerte.
+# En cas de reprise : fermeture automatique de l'Issue.
+# Aucun code du projet NTL GESTION CAISSE n'est modifié : seules des
+# requêtes en lecture (GET /api/health) sont émises.
+
+on:
+  schedule:
+    # Toutes les 10 minutes (réduit le risque de mise en veille).
+    - cron: '*/10 * * * *'
+  workflow_dispatch: {} # Permet un déclenchement manuel pour les tests.
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Vérifier la disponibilité du serveur
+        id: check
+        run: |
+          set +e
+          URL="https://ntl-caisse.onrender.com/api/health"
+          CODE=$(curl -s -o /tmp/health.json -w "%{http_code}" --max-time 30 "$URL")
+          echo "code=${CODE}" >> $GITHUB_OUTPUT
+          echo "body=$(cat /tmp/health.json 2>/dev/null | tr -d '\n')" >> $GITHUB_OUTPUT
+          if [ "$CODE" = "200" ] && grep -q '"ok":true' /tmp/health.json; then
+            echo "ok=true" >> $GITHUB_OUTPUT
+          else
+            echo "ok=false" >> $GITHUB_OUTPUT
+          fi
+          exit 0
+
+      - name: 'Alerte si indisponibilité du serveur'
+        if: steps.check.outputs.ok == 'false'
+        uses: actions/github-script@v7
+        env:
+          CHECK_CODE: ${{ steps.check.outputs.code }}
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const stamp = new Date().toISOString();
+
+            // S'assurer que le label existe (ignoré s'il est déjà présent).
+            try {
+              await github.rest.issues.createLabel({
+                owner, repo,
+                name: 'keepalive-alert',
+                color: 'd73a4a',
+                description: 'Alerte KeepAlive : serveur indisponible',
+              });
+            } catch (e) { /* label déjà existant */ }
+
+            const { data } = await github.rest.issues.listForRepo({
+              owner, repo, state: 'open', labels: 'keepalive-alert',
+            });
+            const open = data.items || [];
+            const msg = `🔁 Vérification KeepAlive échouée — ${stamp} (HTTP ${process.env.CHECK_CODE || '???'}).`;
+
+            if (open.length === 0) {
+              await github.rest.issues.create({
+                owner, repo,
+                title: `🚨 Serveur NTL GESTION CAISSE indisponible (${stamp})`,
+                labels: ['keepalive-alert'],
+                body: [
+                  `**Le serveur NTL GESTION CAISSE n'a pas répondu correctement** à la vérification KeepAlive du ${stamp}.`,
+                  '',
+                  '**Détails** : le point de terminaison `/api/health` n'est pas accessible ou la réponse est invalide (HTTP ' + (process.env.CHECK_CODE || '???') + ').',
+                  '',
+                  'Vérifier l'état de l'hébergement (Render) et du service `ntl-caisse`.',
+                  'Cette Issue est mise à jour automatiquement à chaque vérification échouée.',
+                  '',
+                  '---',
+                  '*Géré automatiquement par la GitHub Action KeepAlive — aucune intervention manuelle requise pour la fermer : elle se ferme seule au retour du serveur.*',
+                ].join('\n'),
+              });
+            } else {
+              // Mettre à jour l'Issue existante, au maximum 1 commentaire / 30 min.
+              const first = open[0];
+              const { data: comments } = await github.rest.issues.listComments({
+                owner, repo, issue_number: first.number, per_page: 1,
+              });
+              const last = comments.length ? comments[comments.length - 1] : null;
+              const lastAt = last ? new Date(last.created_at).getTime() : 0;
+              if (!last || Date.now() - lastAt > 30 * 60 * 1000) {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: first.number, body: msg,
+                });
+              }
+            }
+
+      - name: "Fermeture automatique de l'alerte au retour du serveur"
+        if: steps.check.outputs.ok == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const stamp = new Date().toISOString();
+            const { data } = await github.rest.issues.listForRepo({
+              owner, repo, state: 'open', labels: 'keepalive-alert',
+            });
+            for (const issue of data.items || []) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: issue.number,
+                body: `✅ Le serveur est rétabli — vérification réussie à ${stamp}. Fermeture automatique de l'alerte.`,
+              });
+              await github.rest.issues.update({
+                owner, repo, issue_number: issue.number, state: 'closed',
+              });
+            }
+
+      - name: Journalisation du résultat
+        run: |
+          echo "KeepAlive NTL GESTION CAISSE — vérification du serveur : ${{ steps.check.outputs.ok == 'true' && '✅ OK' || '❌ KO' }} (HTTP ${{ steps.check.outputs.code }})"
