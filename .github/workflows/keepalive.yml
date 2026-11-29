@@ -12,7 +12,11 @@ on:
   schedule:
     # Toutes les 10 minutes (reduit le risque de mise en veille). Re-planification forcee.
     - cron: '*/10 * * * *'
-  workflow_dispatch: {} # Permet un déclenchement manuel pour les tests.
+  push:
+    # Declenchement immediate sur chaque poussee sur main : garantit une
+    # execution reelle et active la planification du cron par GitHub.
+    - branches: [main]
+  workflow_dispatch: {} # Permet un declenchement manuel pour les tests.
 
 permissions:
   issues: write
