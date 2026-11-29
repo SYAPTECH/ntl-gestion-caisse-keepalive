@@ -41,11 +41,14 @@ button:hover{opacity:.92}
   <div class="corps">
     <div class="ligne"><span>Statut</span><b id="statut">—</b></div>
     <div class="ligne"><span>Temps de réponse</span><b id="latence">—</b></div>
+    <div class="ligne"><span>Temps en ligne</span><b id="uptime">—</b></div>
+    <div class="ligne"><span>Allumé depuis</span><b id="allume">—</b></div>
     <div class="ligne"><span>Application</span><b id="app">—</b></div>
     <div class="ligne"><span>Développeur</span><b id="developpeur">—</b></div>
     <div class="ligne"><span>Dernière vérification</span><b id="veille">—</b></div>
     <button onclick="verifier()">Vérifier maintenant</button>
     <div class="pied">Cette page se met à jour toute seule toutes les 30 secondes.<br>
+    Le compteur « Temps en ligne » s'incrémente en temps réel (à la seconde).<br>
     Elle peut être ouverte à n'importe quelle heure : si le serveur dormait,<br>
     la première visite le réveille en une minute environ.</div>
   </div>
@@ -53,7 +56,28 @@ button:hover{opacity:.92}
 <script>
 const API = "https://ntl-caisse.onrender.com/api/health";
 let dernierOk = null;
+let startedAt = null; // horodatage d'allumage du serveur, renouvelé à chaque poll
 function heure(iso){ return iso ? iso.replace("T"," ").slice(11,19) : "—"; }
+// Formatage d'un nombre de secondes en « Xj Yh Zm Ss » (fr).
+function formatDuree(sec){
+  if(sec==null||sec<0||isNaN(sec)) return "—";
+  const j=Math.floor(sec/86400), h=Math.floor((sec%86400)/3600),
+        m=Math.floor((sec%3600)/60), s=Math.floor(sec%60);
+  const parts=[];
+  if(j>0) parts.push(j+" j");
+  if(j>0||h>0) parts.push(h+" h");
+  if(j>0||h>0||m>0) parts.push(m+" min");
+  parts.push(s+" s");
+  return parts.join(" ");
+}
+// Compteur en temps réel : incrémente l'uptime affiche entre deux polls,
+// en partant de startedAt si connu, sinon du dernier uptimeSeconds connu.
+function mettreAJourUptime(){
+  const el=document.getElementById("uptime");
+  if(!startedAt){ return; }
+  const sec=Math.floor((Date.now()-new Date(startedAt).getTime())/1000);
+  if(sec>=0) el.textContent=formatDuree(sec);
+}
 async function verifier(){
   const p=document.getElementById("pastille"), e=document.getElementById("etat");
   p.className="dot attente"; e.textContent="Vérification…";
@@ -68,10 +92,14 @@ async function verifier(){
     p.className="dot ok"; e.textContent="Serveur en ligne";
     document.getElementById("statut").textContent="✅ Opérationnel";
     document.getElementById("latence").textContent=ms+" ms";
+    if(d.startedAt){ startedAt=d.startedAt; }
+    document.getElementById("uptime").textContent=formatDuree(d.uptimeSeconds);
+    document.getElementById("allume").textContent=d.startedAt?heure(d.startedAt):"—";
     document.getElementById("app").textContent=d.app||"—";
     document.getElementById("developpeur").textContent=d.developer||"—";
     dernierOk=new Date().toISOString();
     document.getElementById("veille").textContent=heure(dernierOk);
+    mettreAJourUptime();
   }catch(err){
     p.className="dot ko"; e.textContent="Serveur inaccessible";
     document.getElementById("statut").textContent="❌ Indisponible";
@@ -81,6 +109,7 @@ async function verifier(){
 }
 verifier();
 setInterval(verifier, 30000);
+setInterval(mettreAJourUptime, 1000);
 </script>
 </body>
 </html>
